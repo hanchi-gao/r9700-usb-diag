@@ -241,6 +241,19 @@ cp bash_profile.tty1 <USB 掛載點>/home/asrock/.bash_profile
 
 ---
 
+## 三系統 SATA 碟的開機自動跑（autorun_r9700.sh）
+
+repo 根目錄的 `autorun_r9700.sh` 是**三系統 SATA 碟（Win10 + Ubuntu22.04 + Debian13）**上 Debian 那一側的產線自動化入口，透過 `.bash_profile` 以 root 執行（詳見 `triple_boot_sata_runbook` memory）。跟 `bash_profile.tty1` 一樣，**這個檔案不屬於 `/diag-toolkit`**，它活在 SATA 碟 Debian 分割區自己的 `/home/asrock/autorun_r9700.sh`，不會因為複製整個 `diag-toolkit/` 就自動同步。
+
+**核心邏輯：**
+- 開機先檢查 uok 分割區（`/dev/sda5`）上的 `u.ok`（Ubuntu22.04 寫的）/`u.ok.debian`（這支腳本自己寫的）markers，兩個都有才 ROR（grub-reboot）到 Windows；只有一個就停下來等工程師。
+- 兩個都沒有才真正跑一次 `diag/run_all.sh`；PASS 就寫 `u.ok.debian`，FAIL 就把結果 copy 出去然後停下來等工程師（**不會自動重跑**）。
+- 兩個 marker 都確認存在時，用 `STOP_PASS()` 取代原本單純卡死的 `STOP()`：印出「全部PASS」banner 後讓產線人員**按任意鍵關機**，按下去會先等 3 秒再清除 `u.ok`/`u.ok.debian`（方便下一台直接開始測，不用工程師手動清），最後才真正 `shutdown -h now`；如果 stdin 不是真的鍵盤（沒接鍵盤/無 tty）會自動 fallback 回原本的無限 sleep，不會被誤觸發關機。
+
+**每一支已經在產線上的三系統 SATA 碟都要各自手動部署一次**（覆蓋 `/home/asrock/autorun_r9700.sh`），不會因為改了 repo 就自動同步。同一次部署也要連帶確認 `bin/llama-cli`、`lib/libggml*.so*` 是用 `-DGGML_NATIVE=OFF -DGGML_AVX512=OFF` build 的版本（見上面「Build llama-cli」一節），兩者是配套修復，缺一不可。
+
+---
+
 ## 已知問題 / 限制
 
 - **Ubuntu 20.04 完全不支援 R9700** — kernel 5.4/5.15 沒有 gfx1201 amdgpu 支援,Docker 也繞不過去,必須 22.04.5+ 或 24.04
