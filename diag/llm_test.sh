@@ -16,7 +16,6 @@ set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 USB_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
-VK_BURN="${USB_ROOT}/bin/vk_burn"
 LLAMA_BIN="${USB_ROOT}/bin/llama-cli"
 MODEL_PATH="${USB_ROOT}/models/qwen2.5-0.5b-instruct-q8_0.gguf"
 SINGLE_TEST="${SCRIPT_DIR}/test_single_gpu.sh"
@@ -29,6 +28,11 @@ CYAN='\033[0;36m'; BOLD='\033[1m'; NC='\033[0m'
 SERIAL="${HOSTNAME:-unknown}"
 SINGLE_GPU=""
 TIMEOUT=180
+# Minimum VRAM (GB) for a ROCm device to count as a real discrete GPU to
+# test, not the host's iGPU. Deliberately far below VRAM_MIN_GB (the actual
+# pass/fail threshold) -- this just needs to clear whatever an iGPU reports
+# (typically well under 2GB shared) without excluding any real discrete card.
+GPU_DETECT_MIN_VRAM_GB=8
 
 [[ -f "${USB_ROOT}/config.sh" ]] && source "${USB_ROOT}/config.sh"
 export CONFIG_FILE="${USB_ROOT}/config.sh"
@@ -63,6 +67,8 @@ TS="$(date +%Y%m%d_%H%M%S)"
 LOG_DIR="${USB_ROOT}/logs/${TS}"
 RESULTS_CSV="${USB_ROOT}/llm_results.csv"
 mkdir -p "${LOG_DIR}"
+# See gpu_burn_test.sh for why this is a plain overwrite, not mtime-based.
+echo "${LOG_DIR}" > "${USB_ROOT}/logs/.last_log_dir" 2>/dev/null || true
 
 MAIN_LOG="${LOG_DIR}/llm.log"
 log()  { echo -e "[$(date +%T)] $*" | tee -a "${MAIN_LOG}"; }
@@ -120,17 +126,26 @@ info "ROCm environment ready"
 echo ""
 
 # ─── GPU detection ───────────────────────────────────────────────────────────
+# Deliberately NOT using vk_burn/Vulkan here (unlike gpu_burn_test.sh) --
+# this stage sets HIP_VISIBLE_DEVICES for a ROCm/HIP binary (llama-cli), and
+# Vulkan's device index doesn't necessarily match ROCm's own numbering (e.g.
+# a host iGPU visible to Vulkan but not counted the same way by ROCm shifts
+# the two lists out of sync). Asking ROCm directly for its own device list
+# keeps the index self-consistent with what HIP_VISIBLE_DEVICES expects.
 info "=== Detecting GPUs ==="
 declare -a GPU_INDICES=()
 
 if [[ -n "${SINGLE_GPU}" ]]; then
   GPU_INDICES=("${SINGLE_GPU}")
   info "Single-GPU mode: index ${SINGLE_GPU}"
-elif [[ -x "${VK_BURN}" ]]; then
-  while IFS=$'\t' read -r idx name dtype; do
-    [[ "${dtype}" == "2" ]] && GPU_INDICES+=("${idx}")
-  done < <("${VK_BURN}" --list 2>/dev/null || true)
-  info "Found ${#GPU_INDICES[@]} discrete GPU(s) via Vulkan: [${GPU_INDICES[*]:-none}]"
+else
+  while IFS=, read -r card vram_total _; do
+    [[ "${card}" == "device" ]] && continue
+    idx="${card#card}"
+    vram_gb=$(( vram_total / 1073741824 ))
+    [[ "${vram_gb}" -ge "${GPU_DETECT_MIN_VRAM_GB}" ]] && GPU_INDICES+=("${idx}")
+  done < <(rocm-smi --showmeminfo vram --csv 2>/dev/null || true)
+  info "Found ${#GPU_INDICES[@]} discrete GPU(s) via ROCm: [${GPU_INDICES[*]:-none}]"
 fi
 
 if [[ ${#GPU_INDICES[@]} -eq 0 ]]; then

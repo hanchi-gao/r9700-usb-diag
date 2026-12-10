@@ -64,6 +64,10 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+# Only for COOLDOWN_MAX_JUNC_C/COOLDOWN_TIMEOUT_S below -- gpu_burn_test.sh
+# and llm_test.sh each source config.sh themselves for their own settings.
+[[ -n "${CONFIG_FILE}" ]] && source "${CONFIG_FILE}" || { [[ -f "${SCRIPT_DIR}/../config.sh" ]] && source "${SCRIPT_DIR}/../config.sh"; }
+
 BURN_ARGS=(--serial "${SERIAL}")
 [[ -n "${DURATION}"    ]] && BURN_ARGS+=(--duration "${DURATION}")
 [[ -n "${FAN}"         ]] && BURN_ARGS+=(--fan "${FAN}")
@@ -106,6 +110,39 @@ fi
 if [[ "${BURN_ONLY}" -eq 1 ]]; then
   exit 0
 fi
+
+# ─── cooldown before stage 2 ─────────────────────────────────────────────────
+# Stage 2 (HIP-based llama-cli) has been seen to intermittently fail to
+# initialize ROCm/HIP right after Stage 1 finishes burn-in with the GPU
+# still very hot (junction temp near/above 100C) -- the ASIC's own thermal
+# protection/power management may still be settling. Wait for junction temp
+# to drop to a safe level before racing into Stage 2's own GPU workload.
+COOLDOWN_MAX_JUNC_C="${COOLDOWN_MAX_JUNC_C:-90}"
+COOLDOWN_TIMEOUT_S="${COOLDOWN_TIMEOUT_S:-180}"
+
+cooldown_wait() {
+  local waited=0 max_junc hw t
+  while [[ "${waited}" -lt "${COOLDOWN_TIMEOUT_S}" ]]; do
+    max_junc=0
+    for hw in /sys/class/drm/card*/device/hwmon/hwmon*; do
+      [[ -r "${hw}/name" ]] || continue
+      [[ "$(cat "${hw}/name" 2>/dev/null)" == "amdgpu" ]] || continue
+      [[ -r "${hw}/temp2_input" ]] || continue
+      t=$(( $(cat "${hw}/temp2_input" 2>/dev/null || echo 0) / 1000 ))
+      [[ "${t}" -gt "${max_junc}" ]] && max_junc="${t}"
+    done
+    if [[ "${max_junc}" -le "${COOLDOWN_MAX_JUNC_C}" ]]; then
+      [[ "${waited}" -gt 0 ]] && echo -e "${CYAN}  Cooldown: junction ${max_junc}°C <= ${COOLDOWN_MAX_JUNC_C}°C, proceeding to Stage 2${NC}"
+      return 0
+    fi
+    echo -e "${CYAN}  Cooldown: waiting for junction temp to drop (currently ${max_junc}°C, target <=${COOLDOWN_MAX_JUNC_C}°C)...${NC}"
+    sleep 5
+    waited=$(( waited + 5 ))
+  done
+  echo -e "${YELLOW}  Cooldown: timed out after ${COOLDOWN_TIMEOUT_S}s, proceeding to Stage 2 anyway (still above ${COOLDOWN_MAX_JUNC_C}°C)${NC}"
+}
+
+cooldown_wait
 
 # ─── stage 2: LLM inference ──────────────────────────────────────────────────
 NO_CLEAR=1 bash "${LLM_TEST}" "${LLM_ARGS[@]}"

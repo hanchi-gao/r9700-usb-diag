@@ -158,16 +158,22 @@ llama-cli 要先 build 好放進 USB 再執行此腳本,才能做 ldd 掃描。
 
 ## Build llama-cli (一次性,在開發機)
 
+**重要:一定要加 `-DGGML_NATIVE=OFF -DGGML_AVX512=OFF`**,否則ggml會偵測build機器自己的CPU特性編譯(等同`-march=native`)。如果build機器本身支援AVX-512(例如WRX90/Threadripper PRO、或任何Zen4桌機),編出來的`libggml-cpu.so.0`會在`ggml_cpu_init()`裡直接用到AVX-512指令——這在**沒有AVX-512的CPU上會造成SIGILL (exit code 132)**,完全跟GPU/ROCm/driver無關,純粹是CPU端指令集不相容(2026-11-19在H810M-P Gen5 + Intel Core Ultra 7 265F上實測確認,詳見memory `r9700_diag_toolkit_gotchas`)。12代Alder Lake之後所有Intel消費級CPU(混合P-core+E-core架構)都沒有AVX-512,只有Intel Xeon Scalable伺服器線跟少數2021年前的HEDT晶片才有,所以**任何Intel產線機板幾乎必定會踩到這個問題**,務必保持關閉。
+
 ```bash
 git clone https://github.com/ggerganov/llama.cpp
 cd llama.cpp
 cmake -B build \
   -DGGML_HIP=ON \
   -DAMDGPU_TARGETS=gfx1201 \
+  -DGGML_NATIVE=OFF \
+  -DGGML_AVX512=OFF \
   -DCMAKE_BUILD_TYPE=Release
 cmake --build build --target llama-cli -j$(nproc)
 cp build/bin/llama-cli /media/henry/ASROCK_DIAG/bin/
 ```
+
+重新build之後,除了`bin/llama-cli`,`lib/libggml*.so*`也要一起重新複製到**所有**已經部署diag-toolkit的機器/磁碟上(不只出問題的那一台),不然其他機器還是停留在舊的、有AVX-512依賴的版本。
 
 ---
 

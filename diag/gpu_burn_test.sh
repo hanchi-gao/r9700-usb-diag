@@ -76,6 +76,13 @@ TS="$(date +%Y%m%d_%H%M%S)"
 LOG_DIR="${USB_ROOT}/logs/${TS}"
 RESULTS_CSV="${USB_ROOT}/results.csv"
 mkdir -p "${LOG_DIR}"
+# Record this run's LOG_DIR by plain sequential overwrite, not by mtime/name
+# sorting -- a machine whose clock once glitched forward (e.g. a stray NTP
+# correction or dead CMOS battery) can leave a log dir with a bogus
+# future-dated name/mtime sitting in logs/ forever, which permanently wins
+# any `ls -t`/`ls -v`-style "find the latest" lookup even after real new
+# runs happen. This file is just whatever ran last, clock-independent.
+echo "${LOG_DIR}" > "${USB_ROOT}/logs/.last_log_dir" 2>/dev/null || true
 
 MAIN_LOG="${LOG_DIR}/burn.log"
 log()  { echo -e "[$(date +%T)] $*" | tee -a "${MAIN_LOG}"; }

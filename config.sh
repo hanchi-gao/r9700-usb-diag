@@ -25,6 +25,15 @@ VRAM_PCT=90
 # Needs root. Restored to automatic when the burn ends. Overridden by --fan.
 FAN_PCT=""
 
+# ── Stage 1 -> Stage 2 cooldown (run_all.sh only) ─────────────────────────────
+# Stage 2 (HIP-based llama-cli) has been seen to intermittently fail to
+# initialize ROCm/HIP when started right after Stage 1 burn-in with the GPU
+# still very hot (junction near/above 100C). run_all.sh waits for junction
+# temp to drop to COOLDOWN_MAX_JUNC_C before starting Stage 2, up to
+# COOLDOWN_TIMEOUT_S seconds (then proceeds anyway rather than hanging).
+COOLDOWN_MAX_JUNC_C=90
+COOLDOWN_TIMEOUT_S=180
+
 # ── LLM inference settings ────────────────────────────────────────────────────
 # Number of tokens to generate per inference run
 N_PREDICT=128
