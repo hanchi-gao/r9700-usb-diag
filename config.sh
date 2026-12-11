@@ -34,6 +34,18 @@ FAN_PCT=""
 COOLDOWN_MAX_JUNC_C=90
 COOLDOWN_TIMEOUT_S=180
 
+# ── Display port test settings (display_test.sh only) ────────────────────────
+# R9700S expects this many DisplayPort outputs. Ports don't need to be
+# connected all at once -- each is checked (DP link-status) and locked in
+# as PASS individually, the moment it's seen connected.
+DISPLAY_EXPECTED_PORTS=4
+
+# How long (seconds) to poll for a cable on each port before giving up and
+# FAILing whichever ones still aren't connected -- gives the operator time
+# to walk cables across all ports rather than requiring them all present
+# at t=0.
+DISPLAY_DETECT_TIMEOUT_S=60
+
 # ── LLM inference settings ────────────────────────────────────────────────────
 # Number of tokens to generate per inference run
 N_PREDICT=128

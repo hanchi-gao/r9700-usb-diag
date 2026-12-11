@@ -17,6 +17,7 @@ models/*
 logs/
 results.csv
 llm_results.csv
+display_results.csv
 
 # Temp files from test scripts
 /tmp/diag_*
