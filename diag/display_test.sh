@@ -486,12 +486,16 @@ if [[ "${OVERALL_EC}" -eq 0 ]]; then
   echo ""
   echo -e "${CYAN}  測試進行中...${NC}"
   print_animals_slowly
-  echo -e "${GREEN}  log存檔完成: ${LOG_DIR}${NC}"
 else
   echo -e "${RED}${BOLD}  DISPLAY TEST: FAIL${NC}"
-  echo ""
-  echo -e "${RED}  log存檔位置: ${LOG_DIR}${NC}"
 fi
+echo ""
+
+# Same "Result location" box gpu_burn_test.sh/llm_test.sh print, so all
+# three stages look consistent regardless of PASS/FAIL.
+echo -e "${BOLD}  ── Result location ────────────────────────────────${NC}"
+echo -e "  Log  : ${CYAN}${LOG_DIR}${NC}"
+echo -e "${BOLD}  ──────────────────────────────────────────────────${NC}"
 echo ""
 
 exit "${OVERALL_EC}"
