@@ -75,6 +75,10 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 USB_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 MODETEST="modetest"
 [[ -x "${USB_ROOT}/bin/modetest" ]] && MODETEST="${USB_ROOT}/bin/modetest"
+# Bundled modetest needs its own libdrm.so.2 (not guaranteed to match
+# whatever the target's system one is) -- point at it only when present,
+# never touching the target's own library search path otherwise.
+[[ -d "${USB_ROOT}/lib" ]] && export LD_LIBRARY_PATH="${USB_ROOT}/lib:${LD_LIBRARY_PATH:-}"
 
 RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'
 CYAN='\033[0;36m'; BOLD='\033[1m'; NC='\033[0m'
@@ -485,6 +489,8 @@ if [[ "${OVERALL_EC}" -eq 0 ]]; then
   echo -e "${GREEN}  log存檔完成: ${LOG_DIR}${NC}"
 else
   echo -e "${RED}${BOLD}  DISPLAY TEST: FAIL${NC}"
+  echo ""
+  echo -e "${RED}  log存檔位置: ${LOG_DIR}${NC}"
 fi
 echo ""
 

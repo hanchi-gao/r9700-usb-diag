@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 #==============================================================================
-# run_all.sh — R9700 Full Factory Test (burn-in + LLM inference, one command)
+# run_all.sh — R9700 Full Factory Test (burn-in + LLM inference + display, one
+# command)
 #
-# Runs gpu_burn_test.sh, then llm_test.sh, back-to-back. If burn-in fails,
-# LLM inference is skipped — no point stressing a card that already failed.
+# Runs gpu_burn_test.sh, then llm_test.sh, then display_test.sh, back-to-back.
+# If an earlier stage fails, every later stage is skipped — no point stressing
+# or display-testing a card that's already failed.
 #
 # Usage:
 #   ./run_all.sh --serial SN001
@@ -11,13 +13,15 @@
 #   ./run_all.sh --serial SN001 --gpu 0
 #   ./run_all.sh --serial SN001 --burn-only
 #
-# Exit: 0=burn+LLM both PASS  1=burn FAIL (LLM skipped)  2=burn PASS, LLM FAIL
+# Exit: 0=burn+LLM+display all PASS   1=burn FAIL (LLM+display skipped)
+#       2=burn PASS, LLM FAIL (display skipped)   3=burn+LLM PASS, display FAIL
 #==============================================================================
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BURN_TEST="${SCRIPT_DIR}/gpu_burn_test.sh"
 LLM_TEST="${SCRIPT_DIR}/llm_test.sh"
+DISPLAY_TEST="${SCRIPT_DIR}/display_test.sh"
 
 RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'
 CYAN='\033[0;36m'; BOLD='\033[1m'; NC='\033[0m'
@@ -34,17 +38,18 @@ usage() {
   cat <<EOF
 Usage: $(basename "$0") --serial SERIAL [OPTIONS]
 
-Runs gpu_burn_test.sh then llm_test.sh back-to-back as a single command.
-If burn-in fails, the LLM inference stage is skipped.
+Runs gpu_burn_test.sh, then llm_test.sh, then display_test.sh, back-to-back
+as a single command. If an earlier stage fails, every later stage is
+skipped.
 
 Options:
   --serial SERIAL     Unit serial number (required for records)
   --duration SECS     Burn-in duration, passed to gpu_burn_test.sh
   --fan PCT           Hold the GPU fan at PCT percent during burn-in (needs root; default: automatic)
   --timeout SECS      LLM inference timeout, passed to llm_test.sh
-  --gpu INDEX         Test a single GPU by index (both stages)
+  --gpu INDEX         Test a single GPU by index (all stages)
   --config FILE       Override config file (default: config.sh)
-  --burn-only         Run the burn-in stage only, skip LLM inference
+  --burn-only         Run the burn-in stage only, skip LLM inference and display test
   -h, --help          Show this help
 EOF
   exit 0
@@ -79,17 +84,23 @@ LLM_ARGS=(--serial "${SERIAL}")
 [[ -n "${SINGLE_GPU}"  ]] && LLM_ARGS+=(--gpu "${SINGLE_GPU}")
 [[ -n "${CONFIG_FILE}" ]] && LLM_ARGS+=(--config "${CONFIG_FILE}")
 
+DISPLAY_ARGS=(--serial "${SERIAL}")
+[[ -n "${SINGLE_GPU}"  ]] && DISPLAY_ARGS+=(--gpu "${SINGLE_GPU}")
+[[ -n "${CONFIG_FILE}" ]] && DISPLAY_ARGS+=(--config "${CONFIG_FILE}")
+
 echo -e "${CYAN}${BOLD}"
-echo "  +--------------------------------------------------+"
-echo "  |      R9700 Full Factory Test (Burn-in + LLM)      |"
-echo "  +--------------------------------------------------+"
+echo "  +--------------------------------------------------------+"
+echo "  |   R9700 Full Factory Test (Burn-in + LLM + Display)    |"
+echo "  +--------------------------------------------------------+"
 echo -e "${NC}"
 echo "  Serial  : ${SERIAL}"
 echo "  Stage 1 : GPU burn-in (gpu_burn_test.sh)"
 if [[ "${BURN_ONLY}" -eq 1 ]]; then
   echo "  Stage 2 : LLM inference — skipped (--burn-only)"
+  echo "  Stage 3 : Display output test — skipped (--burn-only)"
 else
   echo "  Stage 2 : LLM inference (llm_test.sh)"
+  echo "  Stage 3 : Display output test (display_test.sh)"
 fi
 echo ""
 
@@ -102,7 +113,7 @@ BURN_EC=$?
 if [[ "${BURN_EC}" -ne 0 ]]; then
   echo ""
   echo -e "${RED}${BOLD}════════════════════════════════════════════════════${NC}"
-  echo -e "${RED}${BOLD}  Stage 1 (burn-in) FAILED — skipping LLM inference${NC}"
+  echo -e "${RED}${BOLD}  Stage 1 (burn-in) FAILED — skipping LLM + display test${NC}"
   echo -e "${RED}${BOLD}════════════════════════════════════════════════════${NC}"
   exit 1
 fi
@@ -161,15 +172,28 @@ else
   echo "  (summary file not found)"
 fi
 
+if [[ "${LLM_EC}" -ne 0 ]]; then
+  echo ""
+  echo -e "${RED}${BOLD}════════════════════════════════════════════════════${NC}"
+  echo -e "${RED}${BOLD}  Stage 1 (burn-in) PASS  but  Stage 2 (LLM) FAILED — skipping display test${NC}"
+  echo -e "${RED}${BOLD}════════════════════════════════════════════════════${NC}"
+  echo ""
+  exit 2
+fi
+
+# ─── stage 3: display output test ────────────────────────────────────────────
+NO_CLEAR=1 bash "${DISPLAY_TEST}" "${DISPLAY_ARGS[@]}"
+DISPLAY_EC=$?
+
 echo ""
 echo -e "${BOLD}════════════════════════════════════════════════════${NC}"
-if [[ "${LLM_EC}" -eq 0 ]]; then
-  echo -e "${GREEN}${BOLD}  Stage 1 (burn-in) PASS  +  Stage 2 (LLM) PASS  —  unit OK${NC}"
+if [[ "${DISPLAY_EC}" -eq 0 ]]; then
+  echo -e "${GREEN}${BOLD}  Stage 1 (burn-in) PASS  +  Stage 2 (LLM) PASS  +  Stage 3 (display) PASS  —  unit OK${NC}"
 else
-  echo -e "${RED}${BOLD}  Stage 1 (burn-in) PASS  but  Stage 2 (LLM) FAILED${NC}"
+  echo -e "${RED}${BOLD}  Stage 1 (burn-in) PASS  +  Stage 2 (LLM) PASS  but  Stage 3 (display) FAILED${NC}"
 fi
 echo -e "${BOLD}════════════════════════════════════════════════════${NC}"
 echo ""
 
-[[ "${LLM_EC}" -ne 0 ]] && exit 2
+[[ "${DISPLAY_EC}" -ne 0 ]] && exit 3
 exit 0
