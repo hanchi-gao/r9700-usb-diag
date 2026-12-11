@@ -363,6 +363,20 @@ light_up_port() {
 
 OVERALL_EC=0
 
+# Unlike Stage 1/2, this stage needs an operator physically there to plug
+# cables in -- on this production line they typically walk away after
+# starting the run and only come back once it's done, so starting
+# DISPLAY_DETECT_TIMEOUT_S's countdown immediately (from whatever random
+# moment Stage 2 happened to finish at) would fail perfectly good cards
+# just because nobody was there yet. Block here instead, with no timeout
+# of its own, until the operator is actually back and presses a key --
+# only then does the bounded per-port countdown below start, so it means
+# what it says ("60s from when you're ready"), not "60s from some
+# unrelated earlier moment you weren't watching for."
+echo -e "${YELLOW}${BOLD}  Stage 3: Display output test — press any key when you're ready to start plugging in the ${DISPLAY_EXPECTED_PORTS} ports (one at a time is fine)${NC}"
+read -n 1 -s -r
+echo ""
+
 for gi in "${!GPU_CARDS[@]}"; do
   card="${GPU_CARDS[$gi]}"
   cardname="$(basename "${card}")"
